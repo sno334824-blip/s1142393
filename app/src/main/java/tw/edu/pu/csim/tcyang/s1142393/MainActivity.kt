@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,7 +39,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -48,6 +55,12 @@ data class AnimalItem(
     val zhName: String,
     val label: String,
     val drawableRes: Int
+)
+
+data class StrokePoint(
+    val x: Float,
+    val y: Float,
+    val t: Long
 )
 
 class MainActivity : ComponentActivity() {
@@ -84,6 +97,14 @@ fun ExamScreen(modifier: Modifier = Modifier) {
 
     var selectedAnimal by remember { mutableStateOf(animals.first()) }
     var statusText by remember { mutableStateOf("請在畫布塗鴉，再按「辨識」") }
+    var strokes by remember { mutableStateOf<List<List<StrokePoint>>>(emptyList()) }
+    var currentStroke by remember { mutableStateOf<List<StrokePoint>>(emptyList()) }
+
+    fun clearCanvas(message: String = "請在畫布塗鴉，再按「辨識」") {
+        strokes = emptyList()
+        currentStroke = emptyList()
+        statusText = message
+    }
 
     Row(
         modifier = modifier
@@ -129,14 +150,14 @@ fun ExamScreen(modifier: Modifier = Modifier) {
                             )
                             .clickable {
                                 selectedAnimal = animal
-                                statusText = "請在畫布塗鴉，再按「辨識」"
+                                clearCanvas()
                             }
                     )
                 }
             }
         }
 
-        // 右側：按鈕與提示列 + 題目提示 + 藍框 Canvas
+        // 右側：按鈕與提示列 + 題目提示 + 可塗鴉藍框 Canvas
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -149,7 +170,10 @@ fun ExamScreen(modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
-                    onClick = {},
+                    onClick = {
+                        val hasStroke = strokes.isNotEmpty() || currentStroke.isNotEmpty()
+                        statusText = if (!hasStroke) "請先塗鴉" else "已記錄筆畫，待第 5 題辨識"
+                    },
                     shape = RoundedCornerShape(24.dp),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = buttonColor)
@@ -157,7 +181,7 @@ fun ExamScreen(modifier: Modifier = Modifier) {
                     Text("辨識", color = Color.White, maxLines = 1, softWrap = false)
                 }
                 Button(
-                    onClick = { statusText = "請在畫布塗鴉，再按「辨識」" },
+                    onClick = { clearCanvas("請在畫布塗鴉，再按「辨識」") },
                     shape = RoundedCornerShape(24.dp),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = buttonColor)
@@ -184,7 +208,63 @@ fun ExamScreen(modifier: Modifier = Modifier) {
                     .fillMaxSize()
                     .background(Color(0xFFFDF8FF))
                     .border(2.dp, Color.Blue)
-            ) {}
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragStart = { offset ->
+                                currentStroke = listOf(
+                                    StrokePoint(offset.x, offset.y, System.currentTimeMillis())
+                                )
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                currentStroke = currentStroke + StrokePoint(
+                                    change.position.x,
+                                    change.position.y,
+                                    System.currentTimeMillis()
+                                )
+                            },
+                            onDragEnd = {
+                                if (currentStroke.isNotEmpty()) {
+                                    strokes = strokes + listOf(currentStroke)
+                                    currentStroke = emptyList()
+                                }
+                            },
+                            onDragCancel = {
+                                currentStroke = emptyList()
+                            }
+                        )
+                    }
+            ) {
+                val drawStroke: (List<StrokePoint>) -> Unit = { pts ->
+                    if (pts.size > 1) {
+                        val path = Path().apply {
+                            moveTo(pts.first().x, pts.first().y)
+                            for (i in 1 until pts.size) {
+                                lineTo(pts[i].x, pts[i].y)
+                            }
+                        }
+                        drawPath(
+                            path = path,
+                            color = Color.Black,
+                            style = Stroke(
+                                width = 8f,
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                    } else if (pts.size == 1) {
+                        drawCircle(
+                            color = Color.Black,
+                            radius = 4f,
+                            center = Offset(pts.first().x, pts.first().y)
+                        )
+                    }
+                }
+                strokes.forEach(drawStroke)
+                if (currentStroke.isNotEmpty()) {
+                    drawStroke(currentStroke)
+                }
+            }
         }
     }
 }
